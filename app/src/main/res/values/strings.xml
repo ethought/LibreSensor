@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">LibreSensor</string>
+    <string name="title">LibreSensor</string>
+    <string name="subtitle">Libre 2+ Continuous Glucose Monitor</string>
+
+    <string name="tab_monitor">Monitor</string>
+    <string name="tab_insights">Insights</string>
+    <string name="tab_sensor">Sensor</string>
+
+    <string name="status_label">Status</string>
+    <string name="sensor_label">Sensor</string>
+    <string name="reading_label">Last reading</string>
+    <string name="upload_label">Last upload</string>
+    <string name="queue_label">Upload queue</string>
+
+    <string name="endpoint_hint">Upload endpoint (optional, for later)</string>
+    <string name="token_hint">Bearer API token (optional)</string>
+    <string name="device_id_hint">Device ID</string>
+
+    <string name="save">Save API settings</string>
+    <string name="scan">Scan / Activate (NFC)</string>
+    <string name="start">Start monitoring</string>
+    <string name="stop">Stop monitoring</string>
+    <string name="test_upload">Send test reading</string>
+
+    <string name="logs_label">Live diagnostics (newest first)</string>
+    <string name="nfc_prompt">Hold the top of the phone against the sensor</string>
+    <string name="notifications_channel_name">Sensor monitoring</string>
+    <string name="notifications_channel_description">Keeps the Libre 2+ BLE connection alive</string>
+    <string name="monitoring_notification_title">LibreSensor</string>
+    <string name="monitoring_notification_text">Connected to sensor %1$s</string>
+    <string name="stop_action">Stop</string>
+</resources>

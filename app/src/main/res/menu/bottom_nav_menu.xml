@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<menu xmlns:android="http://schemas.android.com/apk/res/android">
+    <item
+        android:id="@+id/nav_monitor"
+        android:icon="@drawable/ic_nav_monitor"
+        android:title="@string/tab_monitor" />
+    <item
+        android:id="@+id/nav_insights"
+        android:icon="@drawable/ic_nav_insights"
+        android:title="@string/tab_insights" />
+    <item
+        android:id="@+id/nav_sensor"
+        android:icon="@drawable/ic_nav_sensor"
+        android:title="@string/tab_sensor" />
+</menu>

@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="icon_background">#0A1628</color>
+
+    <color name="bg_canvas">#080F1C</color>
+    <color name="bg_surface">#111B2E</color>
+    <color name="bg_surface_elevated">#16233A</color>
+    <color name="bg_nav">#0C1526</color>
+    <color name="stroke_subtle">#1F2E47</color>
+    <color name="stroke_accent">#3314B8A6</color>
+
+    <color name="primary">#14B8A6</color>
+    <color name="primary_dark">#0D9488</color>
+    <color name="accent">#38BDF8</color>
+
+    <color name="text_primary">#F8FAFC</color>
+    <color name="text_secondary">#94A3B8</color>
+    <color name="text_muted">#64748B</color>
+
+    <color name="zone_in_range">#10B981</color>
+    <color name="zone_high">#F59E0B</color>
+    <color name="zone_very_high">#F97316</color>
+    <color name="zone_low">#F87171</color>
+    <color name="zone_very_low">#DC2626</color>
+    <color name="zone_warmup">#38BDF8</color>
+
+    <color name="log_background">#0A1322</color>
+    <color name="chip_bg_unselected">#16233A</color>
+    <color name="chip_bg_selected">#14B8A6</color>
+</resources>

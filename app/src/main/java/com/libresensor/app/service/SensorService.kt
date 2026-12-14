@@ -89,31 +89,43 @@ class SensorService : Service() {
         }
 
         AppState.setMonitoring(true, "Connecting…")
-        AppState.setSensor(config.uidHex, config.address)
+        AppState.setSensor(
+            serial = config.uidHex,
+            address = config.address,
+            model = config.modelName,
+            lifetimeDays = config.lifetimeDays,
+            generation = config.securityGeneration,
+            hasFactoryCalibration = config.calibration != null
+        )
         AppState.setQueueDepth(store.pendingCount())
         acquireWakeLock()
 
-        val bleClient = LibreBleClient(this, config, object : LibreBleClient.Callback {
-            override fun onStatus(message: String) {
-                AppState.log(message)
-                AppState.setStatus(message)
-                if (message.startsWith("Connected")) {
-                    reconnectAttempts = 0
+        val bleClient = LibreBleClient(
+            context = this,
+            config = config,
+            callback = object : LibreBleClient.Callback {
+                override fun onStatus(message: String) {
+                    AppState.log(message)
+                    AppState.setStatus(message)
+                    if (message.startsWith("Connected")) {
+                        reconnectAttempts = 0
+                    }
+                    updateNotification(message)
                 }
-                updateNotification(message)
-            }
 
-            override fun onReadings(readings: List<Reading>) {
-                handleReadings(readings)
-            }
-
-            override fun onDisconnected(reason: String) {
-                AppState.log("Disconnected: $reason")
-                if (monitoring) {
-                    scheduleReconnect()
+                override fun onReadings(readings: List<Reading>) {
+                    handleReadings(readings)
                 }
-            }
-        })
+
+                override fun onDisconnected(reason: String) {
+                    AppState.log("Disconnected: $reason")
+                    if (monitoring) {
+                        scheduleReconnect()
+                    }
+                }
+            },
+            nextUnlockCount = { settings.incrementUnlockCount() }
+        )
         client = bleClient
         bleClient.connect()
     }

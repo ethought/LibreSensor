@@ -5,13 +5,13 @@
 <h1 align="center">LibreSensor</h1>
 
 <p align="center">
-  <strong>Direct Android CGM app for FreeStyle Libre 2+ (Gen2) sensors — NFC activation, BLE streaming, clinical analytics, and optional API sync.</strong>
+  <strong>Direct Android CGM app for FreeStyle Libre 2 (Gen1 &amp; Gen2) and Libre 2+ sensors — NFC activation, BLE streaming, clinical analytics, and optional API sync.</strong>
 </p>
 
 <p align="center">
   <img src="https://img.shields.io/badge/Android-8.0%2B%20(API%2026)-3DDC84?style=flat-square&logo=android&logoColor=white" alt="Android 8.0+" />
   <img src="https://img.shields.io/badge/Kotlin-2.0-7F52FF?style=flat-square&logo=kotlin&logoColor=white" alt="Kotlin" />
-  <img src="https://img.shields.io/badge/Protocol-Libre%202%2B%20Gen2-14B8A6?style=flat-square" alt="Libre 2+ Gen2" />
+  <img src="https://img.shields.io/badge/Protocol-Libre%202%20%26%202%2B%20(Gen1%2FGen2)-14B8A6?style=flat-square" alt="Libre 2 & 2+" />
   <img src="https://img.shields.io/badge/Storage-Local--First%20SQLite-0EA5E9?style=flat-square" alt="Local-First" />
 </p>
 
@@ -22,14 +22,17 @@
 
 ## Overview
 
-LibreSensor talks directly to a **FreeStyle Libre 2+ (Gen2)** patch over NFC and Bluetooth Low Energy with no companion bridge, cloud account, or proprietary SDK required. All readings are stored locally in SQLite, visualized on-device with clinical CGM metrics, and optionally forwarded to your own HTTP endpoint.
+LibreSensor talks directly to **FreeStyle Libre 2 (Gen1 & Gen2)** and **FreeStyle Libre 2+** patches over NFC and Bluetooth Low Energy with no companion bridge, cloud account, or proprietary SDK required. All readings are stored locally in SQLite, visualized on-device with clinical CGM metrics, and optionally forwarded to your own HTTP endpoint.
 
 ```text
-FreeStyle Libre 2+ (Gen2) sensor
+FreeStyle Libre 2 / Libre 2+ sensor
   ├─ NFC (ISO 15693 / NfcV)
-  │    └─ Activate sensor (0x1B), read root slot (0x22), enable streaming (0x1E)
+  │    ├─ Read patchInfo (0xA1) → auto-detect Gen1 vs Gen2 & 14d vs 15d lifetime
+  │    ├─ Gen2: activate (0x1B), root slot (0x22), enable streaming (0x1E)
+  │    └─ Gen1: activate (0x1B), streaming unlock (0x1E), decrypt FRAM calibration
   └─ BLE (FDE3 / F001 / F002)
-       └─ Gen2 Speck/CMAC challenge-response → encrypted 46-byte frames → CRC16 & parser
+       ├─ Gen2: Speck/CMAC challenge-response → encrypted 46-byte frames
+       └─ Gen1: 12-byte streamingUnlockPayload → Gen1 cipher + FRAM factory calibration
              ↓
   Local SQLite store — deduplicated by (sensor_serial, record_id)
        ├─ Monitor tab: live readout, trend arrow, warm-up progress, interactive graph
@@ -58,10 +61,14 @@ FreeStyle Libre 2+ (Gen2) sensor
 
 | Sensor / Platform | Status | Notes |
 | --- | --- | --- |
-| FreeStyle Libre 2+ (Gen2) | Supported | NFC activation, BLE streaming, 15-day wear |
-| FreeStyle Libre 2 (Gen1) | Not supported | Uses a different Gen1 cryptographic path |
+| FreeStyle Libre 2+ (Gen2 & Gen1) | Supported | Auto-detected via `patchInfo`; NFC activation, BLE streaming, 15-day wear |
+| FreeStyle Libre 2 (Gen2 — US/AU/CA) | Supported | Gen2 Speck/CMAC protocol, 14-day wear |
+| FreeStyle Libre 2 (Gen1 — EU/UK) | Supported | Gen1 NFC/BLE cipher + open-source FRAM factory calibration, 14-day wear |
 | FreeStyle Libre 1 / Libre 3 | Not supported | Different hardware/protocol |
 | Android 8.0+ (API 26–35) | Supported | Requires NFC + BLE hardware |
+
+> [!NOTE]
+> **Libre 2 (Gen1) calibration**: On Gen1 sensors, BLE frames contain raw sensor counts and temperature rather than pre-calibrated `mg/dL`. LibreSensor extracts factory calibration coefficients from decrypted FRAM during the NFC scan and applies the open-source temperature-compensated factory calibration model (no proprietary OOP2 binary is bundled).
 
 ## Clinical Formulas
 
@@ -81,6 +88,9 @@ Analytics in the **Insights** tab exclude warm-up, error, and test rows (`qualit
 
 | Package / File | Responsibility |
 | --- | --- |
+| `protocol/SensorTypeInfo.kt` | Classifies Libre 2 / 2+ (Gen1 vs Gen2, 14d vs 15d) from NFC `patchInfo` |
+| `protocol/Gen1Crypto.kt` | Libre 2 (Gen1) NFC commands, FRAM decrypt, BLE unlock payload & frame decrypt |
+| `protocol/CalibrationInfo.kt` | Extracts Gen1 FRAM calibration parameters and computes factory-calibrated glucose |
 | `protocol/Gen2Crypto.kt` | Speck block cipher, CMAC KDF, CRC16, CTR stream, and BLE frame decryption |
 | `protocol/Gen2Session.kt` | Stateful NFC/BLE Gen2 auth requests, reply verification, and session keys |
 | `protocol/Gen2Parser.kt` | Decodes 46-byte decrypted BLE frames into trend + history `Reading` objects |

@@ -17,6 +17,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import com.libresensor.app.data.SensorConfig
+import com.libresensor.app.protocol.Gen1Crypto
 import com.libresensor.app.protocol.Gen2Crypto
 import com.libresensor.app.protocol.Gen2Parser
 import com.libresensor.app.protocol.Gen2Session
@@ -25,18 +26,24 @@ import com.libresensor.app.util.toHex
 import java.util.UUID
 
 /**
- * Direct BLE transport for a Libre 2+ Gen2 sensor.
+ * Direct BLE transport for FreeStyle Libre 2 (Gen1 & Gen2) and Libre 2+ sensors.
  *
- * Flow:
+ * Gen2 flow:
  *   connect -> discover FDE3 -> enable F001 notifications -> write 0x20
  *   -> receive 14-byte challenge -> write 19-byte Gen2 auth request
  *   -> receive 7+18 byte auth response -> enable F002 notifications
  *   -> receive 46-byte encrypted frames -> decrypt -> parse.
+ *
+ * Gen1 flow:
+ *   connect -> discover FDE3 -> write 12-byte streamingUnlockPayload to F001
+ *   -> enable F002 notifications -> receive 46-byte encrypted frames
+ *   -> decrypt (Gen1Crypto) -> parse with FRAM factory calibration.
  */
 class LibreBleClient(
     private val context: Context,
     private val config: SensorConfig,
-    private val callback: Callback
+    private val callback: Callback,
+    private val nextUnlockCount: () -> Int = { 1 }
 ) {
 
     interface Callback {
@@ -46,11 +53,11 @@ class LibreBleClient(
     }
 
     private enum class State {
-        IDLE, CONNECTING, CONNECTED, WAIT_CHALLENGE, WAIT_AUTH_RESPONSE, AUTHENTICATED, STREAMING
+        IDLE, CONNECTING, CONNECTED, WAIT_GEN1_UNLOCK, WAIT_CHALLENGE, WAIT_AUTH_RESPONSE, AUTHENTICATED, STREAMING
     }
 
     private enum class PendingDescriptor { LOGIN, DATA }
-    private enum class PendingWrite { CHALLENGE, AUTH }
+    private enum class PendingWrite { GEN1_UNLOCK, CHALLENGE, AUTH }
 
     private val serviceUuid = UUID.fromString("0000fde3-0000-1000-8000-00805f9b34fb")
     private val loginUuid = UUID.fromString("0000f001-0000-1000-8000-00805f9b34fb")
@@ -83,6 +90,9 @@ class LibreBleClient(
     @Volatile
     private var connecting = false
     private var scanSeenCount = 0
+    private var hasConnectedOnce = false
+    private var fallbackUseRandomType = true
+    private val loggedOtherAbbott = HashSet<String>()
 
     @SuppressLint("MissingPermission")
     fun connect() {
@@ -95,8 +105,13 @@ class LibreBleClient(
             return
         }
 
+        // Fast direct reconnect only after we've already connected to this
+        // sensor once (so Android has cached its exact BLE addressType).
+        // For a newly onboarded sensor or after a timeout, scan first so
+        // ScanResult.device supplies the real address type and catches the
+        // sensor's advertisement window.
         val targetAddress = preferredFallbackAddress(config.address)
-        if (targetAddress.isNotBlank()) {
+        if (hasConnectedOnce && targetAddress.isNotBlank()) {
             fallbackConnect(adapter)
             return
         }
@@ -112,8 +127,9 @@ class LibreBleClient(
         scanning = true
         connecting = false
         scanSeenCount = 0
+        loggedOtherAbbott.clear()
         state = State.CONNECTING
-        callback.onStatus("Scanning for Libre 2+ advertisement")
+        callback.onStatus("Scanning for ${config.address}…")
         try {
             leScanner.startScan(
                 null,
@@ -164,7 +180,20 @@ class LibreBleClient(
         if (connecting) return
         val targetAddress = preferredFallbackAddress(config.address)
         val device = try {
-            adapter.getRemoteDevice(targetAddress)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasConnectedOnce) {
+                val addrType = if (fallbackUseRandomType) {
+                    BluetoothDevice.ADDRESS_TYPE_RANDOM
+                } else {
+                    BluetoothDevice.ADDRESS_TYPE_PUBLIC
+                }
+                fallbackUseRandomType = !fallbackUseRandomType
+                callback.onStatus(
+                    "Direct connect to $targetAddress (${if (addrType == BluetoothDevice.ADDRESS_TYPE_RANDOM) "random" else "public"})"
+                )
+                adapter.getRemoteLeDevice(targetAddress, addrType)
+            } else {
+                adapter.getRemoteDevice(targetAddress)
+            }
         } catch (e: IllegalArgumentException) {
             callback.onStatus("Invalid BLE address $targetAddress")
             callback.onDisconnected("Invalid BLE address")
@@ -243,6 +272,19 @@ class LibreBleClient(
         }
     }
 
+    private fun addressesMatchIgnoringTop2Bits(a: String, b: String): Boolean {
+        val pa = a.split(":")
+        val pb = b.split(":")
+        if (pa.size != 6 || pb.size != 6) return false
+        val firstA = pa[0].toIntOrNull(16) ?: return false
+        val firstB = pb[0].toIntOrNull(16) ?: return false
+        if ((firstA and 0x3F) != (firstB and 0x3F)) return false
+        for (i in 1..5) {
+            if (!pa[i].equals(pb[i], ignoreCase = true)) return false
+        }
+        return true
+    }
+
     private val scanCallback = object : ScanCallback() {
 
         @SuppressLint("MissingPermission")
@@ -259,20 +301,26 @@ class LibreBleClient(
             val matchesService = uuids.any {
                 it.equals(serviceUuid.toString(), ignoreCase = true)
             }
+            val reversed = reverseAddress(config.address)
             val matchesAddress = address.equals(config.address, ignoreCase = true) ||
-                    address.equals(reverseAddress(config.address), ignoreCase = true)
+                    address.equals(reversed, ignoreCase = true) ||
+                    addressesMatchIgnoringTop2Bits(address, config.address) ||
+                    addressesMatchIgnoringTop2Bits(address, reversed)
             val matchesName = name?.uppercase()?.startsWith("ABBOTT") == true
 
             scanSeenCount++
 
-            if (matchesService || matchesAddress || matchesName) {
+            if (matchesAddress) {
                 callback.onStatus(
-                    "Found sensor advertisement: $address ${name ?: "unnamed"} " +
-                            "RSSI ${result.rssi} uuids=$uuids"
+                    "Found target sensor: $address ${name ?: "unnamed"} RSSI ${result.rssi} uuids=$uuids"
                 )
                 connecting = true
                 stopScan()
                 connectToDevice(result.device)
+            } else if ((matchesService || matchesName) && loggedOtherAbbott.add(address)) {
+                callback.onStatus(
+                    "Saw other Abbott/FDE3 BLE device: $address (${name ?: "unnamed"}) RSSI ${result.rssi}"
+                )
             }
         }
 
@@ -297,6 +345,7 @@ class LibreBleClient(
             when (newState) {
                 BluetoothProfile.STATE_CONNECTED -> {
                     connecting = false
+                    hasConnectedOnce = true
                     stopScan()
                     state = State.CONNECTED
                     callback.onStatus("Connected; discovering services")
@@ -307,6 +356,10 @@ class LibreBleClient(
 
                 BluetoothProfile.STATE_DISCONNECTED -> {
                     connecting = false
+                    if (status == 147 || status == 133) {
+                        // Connection timed out or failed; re-scan on next retry.
+                        hasConnectedOnce = false
+                    }
                     stopScan()
                     state = State.IDLE
                     this@LibreBleClient.gatt = null
@@ -339,8 +392,26 @@ class LibreBleClient(
             }
             loginChar = login
             dataChar = data
-            callback.onStatus("Enabling F001 notifications")
-            enableNotifications(login, PendingDescriptor.LOGIN)
+            if (config.isGen1) {
+                val count = nextUnlockCount()
+                val payload = Gen1Crypto.streamingUnlockPayload(
+                    uid = config.uid,
+                    initialPatchInfo = config.patchInfo,
+                    unlockCode = config.unlockCode,
+                    unlockCount = count
+                )
+                if (payload == null) {
+                    fail("Missing Gen1 unlock data; re-scan sensor with NFC")
+                    return
+                }
+                state = State.WAIT_GEN1_UNLOCK
+                pendingWrite = PendingWrite.GEN1_UNLOCK
+                callback.onStatus("Writing Gen1 unlock payload (#$count)")
+                writeCharacteristic(login, payload)
+            } else {
+                callback.onStatus("Enabling F001 notifications")
+                enableNotifications(login, PendingDescriptor.LOGIN)
+            }
         }
 
         @SuppressLint("MissingPermission")
@@ -390,6 +461,17 @@ class LibreBleClient(
             // State was already advanced before the write. Do not downgrade it
             // if the notification arrived before this write callback.
             when (pendingWrite) {
+                PendingWrite.GEN1_UNLOCK -> {
+                    pendingWrite = null
+                    state = State.AUTHENTICATED
+                    val data = dataChar ?: run {
+                        fail("F002 missing")
+                        return
+                    }
+                    callback.onStatus("Gen1 unlocked; enabling F002")
+                    enableNotifications(data, PendingDescriptor.DATA)
+                }
+
                 PendingWrite.CHALLENGE, PendingWrite.AUTH -> pendingWrite = null
                 null -> Unit
             }
@@ -529,6 +611,29 @@ class LibreBleClient(
     }
 
     private fun processFrame(frame: ByteArray) {
+        if (config.isGen1) {
+            val plain = Gen1Crypto.decryptBle(config.uid, frame) ?: run {
+                callback.onStatus("Gen1 frame decrypt/CRC failed")
+                return
+            }
+            if (framesLogged < 3) {
+                callback.onStatus("Gen1 frame: ${plain.toHex()}")
+                framesLogged++
+            }
+            val readings = Gen2Parser.parse(
+                frame = plain,
+                now = System.currentTimeMillis(),
+                sensorSerial = config.uidHex,
+                calibration = config.calibration
+            )
+            if (readings.isEmpty()) {
+                callback.onStatus("Frame contained no readings")
+                return
+            }
+            callback.onReadings(readings)
+            return
+        }
+
         val activeSession = session ?: run {
             callback.onStatus("No active Gen2 session")
             return

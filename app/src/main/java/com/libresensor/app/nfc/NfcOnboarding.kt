@@ -47,10 +47,17 @@ object NfcOnboarding {
 
             if (result != null) {
                 Settings(appContext).saveSensor(result.config)
-                AppState.setSensor(result.config.uidHex, result.config.address)
+                AppState.setSensor(
+                    serial = result.config.uidHex,
+                    address = result.config.address,
+                    model = result.config.modelName,
+                    lifetimeDays = result.config.lifetimeDays,
+                    generation = result.config.securityGeneration,
+                    hasFactoryCalibration = result.config.calibration != null
+                )
                 AppState.setStatus("Sensor ready")
                 AppState.log(
-                    "Sensor saved: ${result.config.uidHex} (${result.config.address})" +
+                    "Sensor saved: ${result.config.modelName} ${result.config.uidHex} (${result.config.address})" +
                             if (result.activated) " [activated]" else " [already active / unconfirmed]"
                 )
                 if (AppState.state.value.monitoring) {

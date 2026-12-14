@@ -97,7 +97,14 @@ class MainActivity : AppCompatActivity(), NfcAdapter.ReaderCallback {
         binding.etDeviceId.setText(settings.deviceId)
 
         settings.sensorConfig()?.let { config ->
-            AppState.setSensor(config.uidHex, config.address)
+            AppState.setSensor(
+                serial = config.uidHex,
+                address = config.address,
+                model = config.modelName,
+                lifetimeDays = config.lifetimeDays,
+                generation = config.securityGeneration,
+                hasFactoryCalibration = config.calibration != null
+            )
         }
         if (settings.sensorStartEpoch > 0L) {
             AppState.setWearInfo(null, settings.sensorStartEpoch)
@@ -493,31 +500,41 @@ class MainActivity : AppCompatActivity(), NfcAdapter.ReaderCallback {
 
         updateReadingAgeLabel(state)
 
-        // Sensor identity & 15-day wear countdown
+        // Sensor identity & wear countdown (14d Libre 2 or 15d Libre 2+)
+        val modelTitle = state.sensorModel ?: "FreeStyle Libre 2 / 2+"
+        binding.tvSensorModel.text = modelTitle
         if (state.sensorSerial != null) {
-            binding.tvSensor.text = "UID: ${state.sensorSerial}\nBLE: ${state.sensorAddress ?: "—"}"
+            val calNote = if (state.sensorGeneration == 1) {
+                if (state.hasFactoryCalibration) "\nCal: FRAM factory calibration" else "\nCal: fallback raw scaling"
+            } else {
+                ""
+            }
+            binding.tvSensor.text = "UID: ${state.sensorSerial}\nBLE: ${state.sensorAddress ?: "—"}$calNote"
         } else {
             binding.tvSensor.text = "No sensor onboarded"
         }
 
-        val totalLifetimeMin = 15 * 24 * 60
+        val lifetimeDays = state.sensorLifetimeDays.coerceIn(1, 30)
+        val totalLifetimeMin = lifetimeDays * 24 * 60
+        binding.progressSensorLife.max = totalLifetimeMin
         if (wear != null && wear > 0) {
             val clamped = wear.coerceIn(0, totalLifetimeMin)
             val remMin = (totalLifetimeMin - clamped).coerceAtLeast(0)
             val remDays = remMin / (24 * 60)
             val remHours = (remMin % (24 * 60)) / 60
             val dayNum = (clamped / (24 * 60)) + 1
-            val summary = "Libre 2+ • Day $dayNum of 15 • ${remDays}d ${remHours}h remaining"
+            val shortModel = modelTitle.removePrefix("FreeStyle ")
+            val summary = "$shortModel • Day $dayNum of $lifetimeDays • ${remDays}d ${remHours}h remaining"
             binding.tvSensorLifeSummary.text = summary
             binding.tvSensorAgeDetail.text = summary
             binding.progressSensorLife.progress = clamped
         } else if (state.sensorSerial != null) {
-            val summary = "Sensor ${state.sensorSerial} onboarded"
+            val summary = "${modelTitle.removePrefix("FreeStyle ")} (${state.sensorSerial}) onboarded"
             binding.tvSensorLifeSummary.text = summary
             binding.tvSensorAgeDetail.text = "Waiting for first BLE frame for wear time"
             binding.progressSensorLife.progress = 0
         } else {
-            binding.tvSensorLifeSummary.text = "Tap Scan NFC to activate & link your Libre 2+ sensor"
+            binding.tvSensorLifeSummary.text = "Tap Scan NFC to activate & link your Libre 2 / 2+ sensor"
             binding.tvSensorAgeDetail.text = "Sensor lifetime: —"
             binding.progressSensorLife.progress = 0
         }

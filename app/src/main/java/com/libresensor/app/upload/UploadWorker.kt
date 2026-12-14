@@ -48,6 +48,13 @@ class UploadWorker(
                 settings.sensorStartEpoch = sensorStart
             }
 
+            val sensorLifetimeMs = TimeUnit.DAYS.toMillis((sensorConfig?.lifetimeDays ?: 15).toLong())
+            val sourceTag = when {
+                sensorConfig?.isGen1 == true -> "libre2-gen1-direct"
+                sensorConfig?.lifetimeDays == 14 -> "libre2-gen2-direct"
+                else -> "libre2plus-direct"
+            }
+
             val payload = JSONObject().apply {
                 put("device_id", settings.deviceId)
                 put(
@@ -55,7 +62,7 @@ class UploadWorker(
                     JSONObject().apply {
                         put("serial", sensorSerial)
                         put("started_at", isoTime(sensorStart))
-                        put("expires_at", isoTime(sensorStart + SENSOR_LIFETIME_MS))
+                        put("expires_at", isoTime(sensorStart + sensorLifetimeMs))
                     }
                 )
                 put(
@@ -74,7 +81,7 @@ class UploadWorker(
                                     put("quality", reading.quality)
                                     put("is_history", reading.isHistory)
                                     put("wear_minutes", reading.wearMinutes)
-                                    put("source", "libre2plus-direct")
+                                    put("source", sourceTag)
                                 }
                             )
                         }

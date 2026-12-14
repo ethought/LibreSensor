@@ -16,7 +16,12 @@ object Gen2Parser {
 
     private data class TrendValue(val id: Int, val mgdl: Int, val measuredAt: Long)
 
-    fun parse(frame: ByteArray, now: Long, sensorSerial: String): List<Reading> {
+    fun parse(
+        frame: ByteArray,
+        now: Long,
+        sensorSerial: String,
+        calibration: CalibrationInfo? = null
+    ): List<Reading> {
         if (frame.size < 42) return emptyList()
 
         val wearMinutes = (frame[40].toInt() and 0xFF) or
@@ -47,7 +52,16 @@ object Gen2Parser {
 
             val ageMinutes = (wearMinutes - id).coerceAtLeast(0)
             val measuredAt = now - ageMinutes * 60_000L
-            val mgdl = rawValue / 10
+            val mgdl = if (rawValue > 0 && calibration != null && calibration.isValid) {
+                CalibrationInfo.factoryGlucoseMgdl(
+                    rawValue = rawValue,
+                    rawTemperature = rawTemperature,
+                    temperatureAdjustment = temperatureAdjustment,
+                    cal = calibration
+                ) ?: (rawValue / 10)
+            } else {
+                rawValue / 10
+            }
             val quality = when {
                 rawValue == 0 -> "error"
                 id < 60 -> "warmup"
@@ -57,11 +71,6 @@ object Gen2Parser {
             if (i < 7 && rawValue > 0) {
                 trendValues.add(TrendValue(id, mgdl, measuredAt))
             }
-
-            // Temperature is kept in the frame for completeness; the server
-            // does not need it for the basic glucose observation.
-            @Suppress("UNUSED_VARIABLE")
-            val unusedTemperature = rawTemperature + temperatureAdjustment
 
             result.add(
                 Reading(

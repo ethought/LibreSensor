@@ -71,16 +71,51 @@ class Settings(context: Context) {
             .putString(KEY_SENSOR_PROVISIONING, config.provisioningHex)
             .putInt(KEY_SENSOR_ROOT, config.rootSlot)
             .putLong(KEY_SENSOR_ONBOARDED, config.onboardedAt)
+            .putInt(KEY_SENSOR_GEN, config.securityGeneration)
+            .putString(KEY_SENSOR_MODEL, config.modelName)
+            .putInt(KEY_SENSOR_LIFETIME_DAYS, config.lifetimeDays)
+            .putString(KEY_SENSOR_PATCH_INFO, config.patchInfoHex)
+            .putLong(KEY_SENSOR_UNLOCK_CODE, config.unlockCode)
+            .putInt(KEY_SENSOR_UNLOCK_COUNT, config.unlockCount)
+            .putString(KEY_SENSOR_CALIBRATION, config.calibrationSerialized)
             .apply()
+    }
+
+    fun incrementUnlockCount(): Int {
+        val next = (prefs.getInt(KEY_SENSOR_UNLOCK_COUNT, 0) + 1) and 0xFFFF
+        prefs.edit().putInt(KEY_SENSOR_UNLOCK_COUNT, next).apply()
+        return next
     }
 
     fun sensorConfig(): SensorConfig? {
         val uid = prefs.getString(KEY_SENSOR_UID, null) ?: return null
         val address = prefs.getString(KEY_SENSOR_ADDRESS, null) ?: return null
-        val provisioning = prefs.getString(KEY_SENSOR_PROVISIONING, null) ?: return null
+        val provisioning = prefs.getString(KEY_SENSOR_PROVISIONING, "") ?: ""
         val root = prefs.getInt(KEY_SENSOR_ROOT, 1)
         val onboarded = prefs.getLong(KEY_SENSOR_ONBOARDED, 0L)
-        return SensorConfig(uid, address, provisioning, root, onboarded)
+        val gen = prefs.getInt(KEY_SENSOR_GEN, 2)
+        if (gen == 2 && provisioning.isBlank()) return null
+        val model = prefs.getString(KEY_SENSOR_MODEL, null)
+            ?: if (gen == 1) "FreeStyle Libre 2 (Gen1)" else "FreeStyle Libre 2+ (Gen2)"
+        val lifetimeDays = prefs.getInt(KEY_SENSOR_LIFETIME_DAYS, if (gen == 1) 14 else 15)
+        val patchInfo = prefs.getString(KEY_SENSOR_PATCH_INFO, "") ?: ""
+        val unlockCode = prefs.getLong(KEY_SENSOR_UNLOCK_CODE, 42L)
+        val unlockCount = prefs.getInt(KEY_SENSOR_UNLOCK_COUNT, 0)
+        val calibration = prefs.getString(KEY_SENSOR_CALIBRATION, "") ?: ""
+        return SensorConfig(
+            uidHex = uid,
+            address = address,
+            provisioningHex = provisioning,
+            rootSlot = root,
+            onboardedAt = onboarded,
+            securityGeneration = gen,
+            modelName = model,
+            lifetimeDays = lifetimeDays,
+            patchInfoHex = patchInfo,
+            unlockCode = unlockCode,
+            unlockCount = unlockCount,
+            calibrationSerialized = calibration
+        )
     }
 
     fun clearSensor() {
@@ -91,6 +126,13 @@ class Settings(context: Context) {
             .remove(KEY_SENSOR_ROOT)
             .remove(KEY_SENSOR_ONBOARDED)
             .remove(KEY_SENSOR_START)
+            .remove(KEY_SENSOR_GEN)
+            .remove(KEY_SENSOR_MODEL)
+            .remove(KEY_SENSOR_LIFETIME_DAYS)
+            .remove(KEY_SENSOR_PATCH_INFO)
+            .remove(KEY_SENSOR_UNLOCK_CODE)
+            .remove(KEY_SENSOR_UNLOCK_COUNT)
+            .remove(KEY_SENSOR_CALIBRATION)
             .apply()
     }
 
@@ -105,6 +147,13 @@ class Settings(context: Context) {
         private const val KEY_SENSOR_ROOT = "sensor_root"
         private const val KEY_SENSOR_ONBOARDED = "sensor_onboarded"
         private const val KEY_SENSOR_START = "sensor_start"
+        private const val KEY_SENSOR_GEN = "sensor_gen"
+        private const val KEY_SENSOR_MODEL = "sensor_model"
+        private const val KEY_SENSOR_LIFETIME_DAYS = "sensor_lifetime_days"
+        private const val KEY_SENSOR_PATCH_INFO = "sensor_patch_info"
+        private const val KEY_SENSOR_UNLOCK_CODE = "sensor_unlock_code"
+        private const val KEY_SENSOR_UNLOCK_COUNT = "sensor_unlock_count"
+        private const val KEY_SENSOR_CALIBRATION = "sensor_calibration"
         private const val KEY_UNIT = "glucose_unit"
         private const val KEY_TARGET_LOW = "target_low_mgdl"
         private const val KEY_TARGET_HIGH = "target_high_mgdl"

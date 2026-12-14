@@ -14,6 +14,10 @@ data class UiState(
     val status: String = "Idle",
     val sensorSerial: String? = null,
     val sensorAddress: String? = null,
+    val sensorModel: String? = null,
+    val sensorLifetimeDays: Int = 15,
+    val sensorGeneration: Int = 2,
+    val hasFactoryCalibration: Boolean = false,
     val lastReadingMgdl: Int? = null,
     val lastReadingAt: Long? = null,
     val lastTrendArrow: Int? = null,
@@ -47,8 +51,24 @@ object AppState {
         _state.update { it.copy(error = error, status = error ?: it.status) }
     }
 
-    fun setSensor(serial: String?, address: String?) {
-        _state.update { it.copy(sensorSerial = serial, sensorAddress = address) }
+    fun setSensor(
+        serial: String?,
+        address: String?,
+        model: String? = null,
+        lifetimeDays: Int? = null,
+        generation: Int? = null,
+        hasFactoryCalibration: Boolean? = null
+    ) {
+        _state.update {
+            it.copy(
+                sensorSerial = serial,
+                sensorAddress = address,
+                sensorModel = model ?: it.sensorModel,
+                sensorLifetimeDays = lifetimeDays ?: it.sensorLifetimeDays,
+                sensorGeneration = generation ?: it.sensorGeneration,
+                hasFactoryCalibration = hasFactoryCalibration ?: it.hasFactoryCalibration
+            )
+        }
     }
 
     fun setReading(

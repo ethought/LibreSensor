@@ -52,7 +52,7 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Libre 2+ Direct"
+                android:text="Libre 2 / 2+ Direct"
                 android:textColor="@color/text_muted"
                 android:textSize="11sp" />
         </LinearLayout>
@@ -1264,9 +1264,10 @@
                             android:padding="16dp">
 
                             <TextView
+                                android:id="@+id/tvSensorModel"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="FreeStyle Libre 2+ (Gen2)"
+                                android:text="FreeStyle Libre 2 / 2+"
                                 android:textColor="@color/text_primary"
                                 android:textSize="16sp"
                                 android:textStyle="bold" />
